@@ -17,6 +17,7 @@ import '../../../shared/utils/formatters.dart';
 import '../../../shared/widgets/app_loader.dart';
 import '../../../shared/widgets/design/app_confirm_dialog.dart';
 import '../../../shared/widgets/design/premium_select_field.dart';
+import '../../../shared/widgets/receipt_preview.dart';
 import '../../../shared/widgets/wellin_logo.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../projects/bloc/projects_cubit.dart';
@@ -43,7 +44,8 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
   static const _noProject = '';
 
   final _formKey = GlobalKey<FormState>();
-  final _amount = TextEditingController();
+  final _amountOnline = TextEditingController();
+  final _amountCash = TextEditingController();
   final _note = TextEditingController();
   late TxnType _type;
   late TxnCategory _category;
@@ -70,9 +72,16 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     _projectId = e?.projectId ?? widget.initialProjectId ?? _noProject;
     _isEmployeeExpense = e?.isEmployeeExpense ?? false;
     _spentBy = e?.spentBy ?? profile?.id ?? '';
+    _amountOnline.addListener(_onAmountChanged);
+    _amountCash.addListener(_onAmountChanged);
     if (e != null) {
       _category = e.category;
-      _amount.text = e.amount.toStringAsFixed(2);
+      final online = e.amountOnline > 0 || e.amountCash > 0
+          ? e.amountOnline
+          : e.amount;
+      final cash = e.amountOnline > 0 || e.amountCash > 0 ? e.amountCash : 0.0;
+      _amountOnline.text = online == 0 ? '' : online.toStringAsFixed(2);
+      _amountCash.text = cash == 0 ? '' : cash.toStringAsFixed(2);
       _note.text = e.note ?? '';
     } else {
       _category = _defaultCategoryFor(_type, _projectId);
@@ -81,6 +90,20 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
       context.read<UsersCubit>().load();
     }
   }
+
+  void _onAmountChanged() {
+    if (mounted) setState(() {});
+  }
+
+  double _parseAmount(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return 0;
+    return double.tryParse(t) ?? 0;
+  }
+
+  double get _onlineValue => _parseAmount(_amountOnline.text);
+  double get _cashValue => _parseAmount(_amountCash.text);
+  double get _totalAmount => _onlineValue + _cashValue;
 
   TxnCategory _defaultCategoryFor(TxnType type, String projectId) {
     if (projectId.isNotEmpty) {
@@ -93,9 +116,22 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
 
   @override
   void dispose() {
-    _amount.dispose();
+    _amountOnline.removeListener(_onAmountChanged);
+    _amountCash.removeListener(_onAmountChanged);
+    _amountOnline.dispose();
+    _amountCash.dispose();
     _note.dispose();
     super.dispose();
+  }
+
+  String? _validateSplitAmount(String? _) {
+    if (_onlineValue < 0 || _cashValue < 0) {
+      return 'Amounts cannot be negative';
+    }
+    if (_totalAmount <= 0) {
+      return 'Enter online and/or cash amount';
+    }
+    return null;
   }
 
   bool get _hasReceiptPreview =>
@@ -141,15 +177,18 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
     }
 
     setState(() => _saving = true);
+    final amountOnline = _onlineValue;
+    final amountCash = _cashValue;
+    final amount = amountOnline + amountCash;
     debugPrint(
       '[Txn] save start edit=${widget.existing != null} user=${profile.id} '
-      'type=${_type.value} category=${_category.value} amount=${_amount.text.trim()} '
+      'type=${_type.value} category=${_category.value} amount=$amount '
+      'online=$amountOnline cash=$amountCash '
       'project=${_projectId.isEmpty ? null : _projectId} '
       'hasReceiptBytes=${_receiptBytes != null} clearReceipt=$_clearReceipt',
     );
     try {
       final cubit = context.read<TransactionsCubit>();
-      final amount = double.parse(_amount.text.trim());
       String? receiptUrl = _clearReceipt ? null : _receiptUrl;
 
       if (_receiptBytes != null && _receiptContentType != null) {
@@ -171,14 +210,17 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
           (widget.existing?.employeeExpenseSettled ?? false);
       final chargeCompany =
           settled && (widget.existing?.employeeChargeCompany ?? false);
+      final note = _note.text.trim().isEmpty ? null : _note.text.trim();
       if (widget.existing == null) {
         await cubit.add(
           type: _type,
           category: _category,
           amount: amount,
+          amountOnline: amountOnline,
+          amountCash: amountCash,
           txnDate: _date,
           createdBy: profile.id,
-          note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+          note: note,
           receiptUrl: receiptUrl,
           projectId: projectId,
           isEmployeeExpense: _isEmployeeExpense,
@@ -192,8 +234,10 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
           type: _type,
           category: _category,
           amount: amount,
+          amountOnline: amountOnline,
+          amountCash: amountCash,
           txnDate: _date,
-          note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+          note: note,
           receiptUrl: receiptUrl,
           clearReceipt: _clearReceipt && _receiptBytes == null,
           projectId: projectId,
@@ -320,7 +364,7 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
                 border: Border.all(color: AppColors.border),
               ),
               child: Text(
-                'Added as: ${profile?.name ?? 'You'}',
+                'Added as: ${existing?.creatorName ?? profile?.name ?? 'You'}',
                 style: TextStyle(
                   color: AppColors.textPrimary,
                   fontWeight: FontWeight.w600,
@@ -385,16 +429,46 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
               onChanged: (v) => setState(() => _category = v),
             ),
             const SizedBox(height: 12),
-            TextFormField(
-              controller: _amount,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Amount'),
-              validator: (v) {
-                final n = double.tryParse(v ?? '');
-                if (n == null || n <= 0) return 'Enter a valid amount';
-                return null;
-              },
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _amountOnline,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Online Amount',
+                    ),
+                    validator: _validateSplitAmount,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _amountCash,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Cash Amount',
+                    ),
+                    validator: _validateSplitAmount,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Total: ${formatMoney(_totalAmount)}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             ListTile(
@@ -415,7 +489,18 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
             TextFormField(
               controller: _note,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Note (optional)'),
+              decoration: InputDecoration(
+                labelText: _category.requiresNote
+                    ? 'Note (required)'
+                    : 'Note (optional)',
+              ),
+              validator: (v) {
+                if (!_category.requiresNote) return null;
+                if ((v ?? '').trim().isEmpty) {
+                  return 'Note is required for ${_category.label}';
+                }
+                return null;
+              },
             ),
             const SizedBox(height: 8),
             SwitchListTile(
@@ -465,24 +550,40 @@ class _TransactionFormPageState extends State<TransactionFormPage> {
             if (_hasReceiptPreview)
               Stack(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 10,
-                      child: _receiptBytes != null
-                          ? Image.memory(_receiptBytes!, fit: BoxFit.cover)
-                          : Image.network(
-                              _receiptUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Container(
-                                color: AppColors.surface,
-                                alignment: Alignment.center,
-                                child: Icon(
-                                  Icons.broken_image_outlined,
-                                  color: AppColors.textTertiary,
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => showReceiptPreview(
+                        context,
+                        bytes: _receiptBytes,
+                        url: _receiptBytes == null ? _receiptUrl : null,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 10,
+                          child: _receiptBytes != null
+                              ? Image.memory(
+                                  _receiptBytes!,
+                                  fit: BoxFit.cover,
+                                )
+                              : Image.network(
+                                  _receiptUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder:
+                                      (context, error, stackTrace) =>
+                                          Container(
+                                    color: AppColors.surface,
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      Icons.broken_image_outlined,
+                                      color: AppColors.textTertiary,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
+                        ),
+                      ),
                     ),
                   ),
                   Positioned(

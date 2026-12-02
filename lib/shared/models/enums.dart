@@ -69,6 +69,9 @@ enum TxnCategory {
   final TxnType type;
   final String label;
 
+  bool get requiresNote =>
+      this == TxnCategory.otherIncome || this == TxnCategory.otherExpense;
+
   static TxnCategory fromString(String value) {
     return TxnCategory.values.firstWhere(
       (e) => e.value == value,

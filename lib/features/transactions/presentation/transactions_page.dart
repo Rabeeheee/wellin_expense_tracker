@@ -22,6 +22,7 @@ import '../../../shared/widgets/design/premium_select_field.dart';
 import '../../../shared/widgets/design/txn_icon.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/month_year_filter.dart';
+import '../../../shared/widgets/receipt_preview.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../projects/bloc/projects_cubit.dart';
 import '../bloc/transactions_cubit.dart';
@@ -842,12 +843,22 @@ class _TxnTile extends StatelessWidget {
             ),
           ),
           if (hasReceipt) ...[
-            Icon(
-              Icons.attach_file_rounded,
-              size: 16,
-              color: AppColors.textTertiary,
+            IconButton(
+              tooltip: 'View receipt',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              onPressed: () => showReceiptPreview(
+                context,
+                url: item.receiptUrl,
+              ),
+              icon: Icon(
+                Icons.attach_file_rounded,
+                size: 18,
+                color: AppColors.textSecondary,
+              ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 2),
           ],
           AmountText(amount: item.amount, type: item.type),
         ],

@@ -10,6 +10,8 @@ class TransactionItem {
     required this.txnDate,
     required this.createdBy,
     required this.createdAt,
+    this.amountOnline = 0,
+    this.amountCash = 0,
     this.note,
     this.receiptUrl,
     this.projectId,
@@ -25,6 +27,8 @@ class TransactionItem {
   final TxnType type;
   final TxnCategory category;
   final double amount;
+  final double amountOnline;
+  final double amountCash;
   final DateTime txnDate;
   final String? note;
   final String? receiptUrl;
@@ -64,11 +68,21 @@ class TransactionItem {
       spender = Profile.fromJson(rawSpender);
     }
 
+    final amount = (json['amount'] as num).toDouble();
+    final onlineRaw = json['amount_online'];
+    final cashRaw = json['amount_cash'];
+    final amountOnline = onlineRaw is num
+        ? onlineRaw.toDouble()
+        : amount;
+    final amountCash = cashRaw is num ? cashRaw.toDouble() : 0.0;
+
     return TransactionItem(
       id: json['id'] as String,
       type: TxnType.fromString(json['type'] as String),
       category: TxnCategory.fromString(json['category'] as String),
-      amount: (json['amount'] as num).toDouble(),
+      amount: amount,
+      amountOnline: amountOnline,
+      amountCash: amountCash,
       txnDate: DateTime.parse(json['txn_date'] as String),
       note: json['note'] as String?,
       receiptUrl: json['receipt_url'] as String?,
@@ -90,6 +104,8 @@ class TransactionItem {
         'type': type.value,
         'category': category.value,
         'amount': amount,
+        'amount_online': amountOnline,
+        'amount_cash': amountCash,
         'txn_date': txnDate.toIso8601String().split('T').first,
         if (note != null && note!.isNotEmpty) 'note': note,
         if (receiptUrl != null && receiptUrl!.isNotEmpty)
@@ -109,6 +125,9 @@ class TransactionItem {
       };
 
   TransactionItem copyWith({
+    double? amount,
+    double? amountOnline,
+    double? amountCash,
     bool? isEmployeeExpense,
     bool? employeeExpenseSettled,
     bool? employeeChargeCompany,
@@ -120,7 +139,9 @@ class TransactionItem {
       id: id,
       type: type,
       category: category,
-      amount: amount,
+      amount: amount ?? this.amount,
+      amountOnline: amountOnline ?? this.amountOnline,
+      amountCash: amountCash ?? this.amountCash,
       txnDate: txnDate,
       note: note,
       receiptUrl: receiptUrl,

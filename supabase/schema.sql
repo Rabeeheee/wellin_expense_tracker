@@ -65,6 +65,8 @@ create table public.transactions (
   type public.txn_type not null,
   category public.txn_category not null,
   amount numeric(12, 2) not null check (amount > 0),
+  amount_online numeric(12, 2) not null default 0 check (amount_online >= 0),
+  amount_cash numeric(12, 2) not null default 0 check (amount_cash >= 0),
   txn_date date not null default current_date,
   note text,
   receipt_url text,
